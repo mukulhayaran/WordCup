@@ -44,7 +44,21 @@ export type CabinetResponse = {
   eras: CabinetEra[];
 };
 
-export type ExtrasFlower = { code: string; fromName: string; weekNumber: number | null; speech: string | null };
+export type ExtrasFlower = { giftId: string; code: string; fromName: string; weekNumber: number | null; speech: string | null };
+
+/** An opened gift, so it can be looked at again any time. */
+export type GiftCardData = {
+  id: string;
+  code: string;
+  fromId: string;
+  fromName: string;
+  toId: string;
+  toName: string;
+  weekNumber: number | null;
+  message: string | null;
+  thanks: string | null;
+  openedAt: string;
+};
 export type ExtrasVaseState = { flowers: ExtrasFlower[]; garlands: number };
 export type ExtrasVase = { current: ExtrasVaseState; shelf: ExtrasVaseState[] };
 
@@ -67,15 +81,11 @@ export type ExtrasResponse = {
     owed: { weekNumber: number; toName: string; shared: boolean } | null;
     /** Who it's from only: what's inside stays secret until it's opened. */
     toOpen: Array<{ id: string; fromName: string; weekNumber: number | null }>;
-    received: Array<{
-      id: string;
-      code: string;
-      fromName: string;
-      weekNumber: number | null;
-      speech: string | null;
-      thanks: string | null;
-    }>;
+    /** Every opened gift between the two of you, newest first. */
+    cards: GiftCardData[];
   };
+  /** The latest "What's new" screen, if you haven't seen it yet. */
+  whatsNew: string | null;
   vases: Record<string, ExtrasVase>;
   effects: Record<string, PlayerEffects>;
   /** The Flower Shower currently running for you, if any. */

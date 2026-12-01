@@ -164,8 +164,24 @@ button {
   animation: wc-new-tag 1.2s ease-in-out infinite;
 }
 
+/* "Show me" hints: a pulsing ring around the thing to tap. */
+@keyframes wc-hint-ring {
+  0% { box-shadow: 0 0 0 0 rgb(201 61 102 / 0.55); }
+  100% { box-shadow: 0 0 0 16px rgb(201 61 102 / 0); }
+}
+.hint-ring {
+  border: 3px solid var(--correct);
+  animation: wc-hint-ring 1.4s ease-out infinite;
+}
+.hint-ring-static {
+  outline: 3px solid var(--correct);
+  animation: wc-hint-ring 1.4s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .new-tag,
+  .hint-ring,
+  .hint-ring-static,
   .gift-wiggle,
   .beacon-blink,
   .petal-fall,

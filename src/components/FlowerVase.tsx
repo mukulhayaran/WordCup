@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import type { ExtrasFlower, ExtrasResponse, ExtrasVaseState } from "@/lib/apiTypes";
 import { GIFT_BY_CODE, VASE_SIZE } from "@/lib/giftCatalog";
 import { FlowerParts, GiftArt } from "./GiftArt";
+import { GiftCardSheet } from "./GiftBox";
 
 const VASE_COLOURS: Array<[string, string]> = [
   ["Rose Pink", "#c93d66"],
@@ -25,7 +26,18 @@ const SPOTS = [
 ];
 const kindOf = (f: ExtrasFlower) => GIFT_BY_CODE.get(f.code)?.icon.replace("f:", "") ?? "marigold";
 
-function VaseArt({ vase, color, width = 150 }: { vase: ExtrasVaseState; color: string; width?: number }) {
+function VaseArt({
+  vase,
+  color,
+  width = 150,
+  onFlower,
+}: {
+  vase: ExtrasVaseState;
+  color: string;
+  width?: number;
+  /** Makes each flower tappable. */
+  onFlower?: (flower: ExtrasFlower) => void;
+}) {
   return (
     <svg
       role="img"
@@ -39,11 +51,33 @@ function VaseArt({ vase, color, width = 150 }: { vase: ExtrasVaseState; color: s
         const [x, y] = SPOTS[i];
         return <path key={i} d={`M75 96C75 80 ${x + 12} 76 ${x + 12} ${y + 22}`} stroke="#3f8f4f" strokeWidth="2.5" fill="none" strokeLinecap="round" />;
       })}
-      {vase.flowers.map((f, i) => (
-        <g key={i} transform={`translate(${SPOTS[i][0]} ${SPOTS[i][1]})`}>
-          <FlowerParts kind={kindOf(f)} />
-        </g>
-      ))}
+      {vase.flowers.map((f, i) =>
+        onFlower ? (
+          <g
+            key={i}
+            transform={`translate(${SPOTS[i][0]} ${SPOTS[i][1]})`}
+            role="button"
+            tabIndex={0}
+            aria-label={`${GIFT_BY_CODE.get(f.code)?.name ?? "Flower"} from ${f.fromName}`}
+            onClick={() => onFlower(f)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onFlower(f);
+              }
+            }}
+            className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-[var(--correct)]"
+          >
+            {/* A bigger, invisible circle so the flower is easy to tap. */}
+            <circle cx="12" cy="12" r="17" fill="transparent" stroke="transparent" strokeWidth="2" />
+            <FlowerParts kind={kindOf(f)} />
+          </g>
+        ) : (
+          <g key={i} transform={`translate(${SPOTS[i][0]} ${SPOTS[i][1]})`}>
+            <FlowerParts kind={kindOf(f)} />
+          </g>
+        )
+      )}
       <path d="M52 92h46c1 7-3 11-6 16 7 10 8 24 1 37-2 4-6 7-9 7H66c-3 0-7-3-9-7-7-13-6-27 1-37-3-5-7-9-6-16z" fill={color} />
       <path d="M55 120h40" stroke="#fff" strokeOpacity=".65" strokeWidth="4" strokeLinecap="round" />
       {vase.garlands > 0 &&
@@ -54,10 +88,17 @@ function VaseArt({ vase, color, width = 150 }: { vase: ExtrasVaseState; color: s
   );
 }
 
-export function VaseShelves({ extras }: { extras: ExtrasResponse }) {
+export function VaseShelves({ extras, hint = false }: { extras: ExtrasResponse; hint?: boolean }) {
   const [open, setOpen] = useState<{ playerId: string; index: number } | null>(null);
+  const [cardId, setCardId] = useState<string | null>(null);
+  const [hintDone, setHintDone] = useState(false);
   const openPlayer = extras.players.find((p) => p.id === open?.playerId);
   const openVase = open ? extras.vases[open.playerId]?.shelf[open.index] : undefined;
+  const card = cardId ? extras.gifts.cards.find((c) => c.id === cardId) : undefined;
+  const openFlower = (f: ExtrasFlower) => {
+    setHintDone(true);
+    setCardId(f.giftId);
+  };
 
   return (
     <section className="rise-in">
@@ -69,7 +110,15 @@ export function VaseShelves({ extras }: { extras: ExtrasResponse }) {
               <p className="text-center text-[14px] font-bold leading-tight text-ink">
                 {p.id === extras.youId ? "Your" : `${p.name}'s`} vase #{v.shelf.length + 1}
               </p>
-              <VaseArt vase={v.current} color={colourFor(v.shelf.length)[1]} />
+              <div className="relative">
+                <VaseArt vase={v.current} color={colourFor(v.shelf.length)[1]} onFlower={openFlower} />
+                {hint && !hintDone && p.id === extras.youId && v.current.flowers.length > 0 && (
+                  <span aria-hidden className="hint-ring pointer-events-none absolute left-1/2 top-[6%] h-[46%] w-[80%] -translate-x-1/2 rounded-full" />
+                )}
+              </div>
+              {hint && !hintDone && p.id === extras.youId && v.current.flowers.length > 0 && (
+                <p className="mt-1 rounded-[12px] bg-ink px-2.5 py-1.5 text-center text-[13px] font-semibold text-white">Tap a flower to open it 👆</p>
+              )}
               <div className="mt-0.5 flex gap-[3px]" aria-hidden>
                 {Array.from({ length: VASE_SIZE }, (_, i) => (
                   <span
@@ -142,22 +191,26 @@ export function VaseShelves({ extras }: { extras: ExtrasResponse }) {
             {openVase.flowers.map((f, i) => {
               const gift = GIFT_BY_CODE.get(f.code);
               return (
-                <li key={i} className="flex items-center gap-2.5 border-t border-line pt-1.5">
-                  <GiftArt icon={gift?.icon ?? "gift"} size={26} />
-                  <span className="min-w-0 leading-tight">
-                    <span className="block text-[15px] font-semibold text-ink">{gift?.name}</span>
-                    <span className="block text-[12px] text-muted">
-                      From {f.fromName}
-                      {f.weekNumber ? ` · Week ${f.weekNumber}` : ""}
+                <li key={i} className="border-t border-line pt-1.5">
+                  <button type="button" onClick={() => openFlower(f)} className="flex w-full items-center gap-2.5 text-left">
+                    <GiftArt icon={gift?.icon ?? "gift"} size={26} />
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block text-[15px] font-semibold text-ink">{gift?.name}</span>
+                      <span className="block text-[12px] text-muted">
+                        From {f.fromName}
+                        {f.weekNumber ? ` · Week ${f.weekNumber}` : ""}
+                      </span>
+                      {f.speech && <span className="block truncate text-[13px] italic text-ink">“{f.speech}”</span>}
                     </span>
-                    {f.speech && <span className="block text-[13px] italic text-ink break-words">“{f.speech}”</span>}
-                  </span>
+                    <span className="shrink-0 text-[13px] font-bold text-correct">Open ›</span>
+                  </button>
                 </li>
               );
             })}
           </ul>
         </div>
       )}
+      {card && <GiftCardSheet card={card} youId={extras.youId} onClose={() => setCardId(null)} />}
     </section>
   );
 }

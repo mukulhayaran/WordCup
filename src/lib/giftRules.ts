@@ -16,6 +16,8 @@ export type GiftRow = {
   week_start: string;
   gift_code: string;
   speech: string | null;
+  /** Whether the message is printed in the Monday Newspaper. */
+  in_paper: boolean;
   sent_at: string;
   opened_at: string | null;
   thanks: string | null;
@@ -25,7 +27,7 @@ export type GiftRow = {
 
 export type SpeechResult = { ok: true; speech: string | null } | { ok: false; reason: "too_long" };
 
-/** The Concession Speech is optional. Counts characters the way Postgres does (emoji = 1). */
+/** The gift's message is optional. Counts characters the way Postgres does (emoji = 1). */
 export function normalizeSpeech(raw: unknown): SpeechResult {
   const speech = typeof raw === "string" ? raw.trim() : "";
   if (Array.from(speech).length > SPEECH_MAX_CHARS) return { ok: false, reason: "too_long" };
@@ -77,7 +79,7 @@ export function canThank(gift: GiftRow | null, playerId: string, thanks: unknown
 
 // ---- The Flower Vase ----
 
-export type VaseFlower = { code: string; fromId: string; weekStart: string; speech: string | null };
+export type VaseFlower = { giftId: string; code: string; fromId: string; weekStart: string; speech: string | null };
 export type Vase = { flowers: VaseFlower[]; garlands: number };
 
 /**
@@ -100,7 +102,7 @@ export function buildVases(received: GiftRow[]): { current: Vase; shelf: Vase[] 
     }
     const codes = gift.gift_code === BOUQUET_CODE ? BOUQUET_FLOWERS : [gift.gift_code];
     for (const code of codes) {
-      current.flowers.push({ code, fromId: gift.from_player_id, weekStart: gift.week_start, speech: gift.speech });
+      current.flowers.push({ giftId: gift.id, code, fromId: gift.from_player_id, weekStart: gift.week_start, speech: gift.speech });
       if (current.flowers.length === VASE_SIZE) {
         shelf.push(current);
         current = { flowers: [], garlands: 0 };

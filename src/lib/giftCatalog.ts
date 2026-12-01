@@ -27,7 +27,6 @@ export const GIFTS: GiftDef[] = [
     ["S12", "Nimbu-Mirchi", "Wards off bad guesses.", "nimbu"],
     ["S21", "KitKat", "Have a break. You've earned it.", "kitkat"],
     ["S22", "Pani Puri", "One plate, extra teekha.", "panipuri"],
-    ["S23", "Teddy", "Official mascot of your victory.", "teddy"],
   ]),
   ...list("app", [
     ["A1", "Flower Shower", "Petals fall when you open the app, for a day.", "f:mogra"],
@@ -51,7 +50,8 @@ const SENDER_LINES: Record<string, (toName: string) => string> = {
 
 export const senderLine = (gift: GiftDef, toName: string) => SENDER_LINES[gift.code]?.(toName) ?? gift.line;
 
-export const SPEECH_MAX_CHARS = 60;
+/** A gift's message. Short jokes go in the newspaper; longer notes can stay off it. */
+export const SPEECH_MAX_CHARS = 200;
 export const SPEECH_SUGGESTIONS = ["The voters have spoken. They were wrong.", "I demand a recount.", "Next week, I return."];
 export const THANKS = ["Accepted graciously", "Try harder next week", "The least you could do", "Noted by the Cabinet"];
 

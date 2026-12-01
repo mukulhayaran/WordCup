@@ -34,6 +34,8 @@ export async function POST(request: Request) {
     weekStart: cup!.weekStart,
     giftCode: body.giftCode,
     speech: speech.speech,
+    // Printed in the newspaper unless the sender switched it off.
+    inPaper: body?.inPaper !== false,
   });
   if (saved === "duplicate") return NextResponse.json({ ok: false, reason: "already_sent" }, { status: 409 });
   return NextResponse.json({ ok: true });

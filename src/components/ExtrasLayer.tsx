@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ExtrasResponse } from "@/lib/apiTypes";
+import { UPDATE_BY_ID } from "@/lib/whatsNew";
 import { BadgePopup } from "./BadgeShelf";
 import { GiftOpenSheet, GiftSendSheet } from "./GiftBox";
 import { MondayNewspaper } from "./MondayNewspaper";
+import { WhatsNewSheet } from "./WhatsNew";
 import { postJson } from "./useExtras";
 
 const SNOOZE_KEY = "wordcup:gift-later";
@@ -46,14 +49,17 @@ export function ExtrasLayer({
   const [snoozedWeek, setSnoozedWeek] = useState<number | null>(() => (typeof window === "undefined" ? null : readSnoozedWeek()));
   const [paperClosed, setPaperClosed] = useState(false);
   const [closedPopup, setClosedPopup] = useState<string | null>(null);
+  const [updateClosed, setUpdateClosed] = useState(false);
+  const router = useRouter();
 
   const you = extras?.players.find((p) => p.id === extras.youId);
+  const update = extras?.whatsNew && !updateClosed ? UPDATE_BY_ID.get(extras.whatsNew) : undefined;
   const toOpen = !laterOpen ? extras?.gifts.toOpen[0] : undefined;
   const owed = extras?.gifts.owed && extras.gifts.owed.weekNumber !== snoozedWeek ? extras.gifts.owed : null;
   const paper = extras?.newspaper?.unseen && !paperClosed ? extras.newspaper : null;
   const popup = extras?.badges.popup;
   const showPopup = !!popup && popup.keys.join() !== closedPopup;
-  const open = !!extras && active && !!(toOpen || owed || paper || showPopup);
+  const open = !!extras && active && !!(update || toOpen || owed || paper || showPopup);
 
   useEffect(() => {
     onOpenChange(open);
@@ -61,8 +67,20 @@ export function ExtrasLayer({
 
   if (!extras || !active) return null;
 
+  if (update) {
+    return (
+      <WhatsNewSheet
+        update={update}
+        onClose={(href) => {
+          setUpdateClosed(true);
+          void postJson("/api/whats-new/seen", { id: update.id });
+          if (href) router.push(href);
+        }}
+      />
+    );
+  }
   if (toOpen) {
-    return <GiftOpenSheet key={toOpen.id} gift={toOpen} onLater={() => setLaterOpen(true)} onDone={refresh} />;
+    return <GiftOpenSheet key={toOpen.id} gift={toOpen} youName={you?.name ?? ""} onLater={() => setLaterOpen(true)} onDone={refresh} />;
   }
   if (owed) {
     return (

@@ -34,6 +34,7 @@ const gift = (code: string, over: Partial<GiftRow> = {}): GiftRow => {
     week_start: "2026-01-05",
     gift_code: code,
     speech: null,
+    in_paper: true,
     sent_at: "2026-01-12T00:00:00.000Z",
     opened_at: `2026-01-12T00:00:${String(n % 60).padStart(2, "0")}.000Z`,
     thanks: null,
@@ -58,17 +59,25 @@ describe("who sends a gift", () => {
     expect(canSendGift({ cup, senderName: "Mukul", alreadySent: false, giftCode: "C1" })).toEqual({ ok: false, reason: "invalid_gift" });
   });
 
-  it("speeches are optional, trimmed and at most 60 characters", () => {
+  it("messages are optional, trimmed and at most 200 characters", () => {
     expect(normalizeSpeech("  hi ")).toEqual({ ok: true, speech: "hi" });
     expect(normalizeSpeech("   ")).toEqual({ ok: true, speech: null });
     expect(normalizeSpeech(undefined)).toEqual({ ok: true, speech: null });
-    expect(normalizeSpeech("x".repeat(61)).ok).toBe(false);
-    expect(normalizeSpeech("🌸".repeat(60)).ok).toBe(true);
+    expect(normalizeSpeech("x".repeat(200)).ok).toBe(true);
+    expect(normalizeSpeech("x".repeat(201)).ok).toBe(false);
+    expect(normalizeSpeech("🌸".repeat(200)).ok).toBe(true);
+  });
+
+  it("each flower in the vase remembers which gift it came from", () => {
+    const sunflower = gift("F2", { id: "s1", opened_at: "2026-01-12T00:00:01.000Z" });
+    const bouquet = gift("F9", { id: "b1", opened_at: "2026-01-19T00:00:01.000Z" });
+    const { current } = buildVases([sunflower, bouquet]);
+    expect(current.flowers.map((f) => f.giftId)).toEqual(["s1", "b1", "b1", "b1"]);
   });
 
   it("has only the chosen gifts", () => {
     expect(GIFTS.filter((g) => g.category === "flower")).toHaveLength(10);
-    expect(GIFTS.filter((g) => g.category === "silly")).toHaveLength(9);
+    expect(GIFTS.filter((g) => g.category === "silly")).toHaveLength(8);
     expect(GIFTS.filter((g) => g.category === "app")).toHaveLength(4);
   });
 

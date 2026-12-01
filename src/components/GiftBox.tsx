@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import type { ExtrasResponse } from "@/lib/apiTypes";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { ExtrasResponse, GiftCardData } from "@/lib/apiTypes";
 import {
   GIFTS,
   GIFT_BY_CODE,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/giftCatalog";
 import { Confetti } from "./Confetti";
 import { GiftArt } from "./GiftArt";
+import { drawKeepsake, saveKeepsake, type KeepsakeInput } from "./keepsake";
 import { prefersReducedMotion, vibrate } from "./tiles";
 import { postJson } from "./useExtras";
 
@@ -26,20 +28,128 @@ const TABS: Array<[Tab, string]> = [
   ["real", "Real"],
 ];
 
-const Sheet = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="fixed inset-0 z-50 overflow-y-auto bg-bg fade-in" role="dialog" aria-modal="true" aria-label={label}>
-    <div className="mx-auto flex min-h-full w-full max-w-[480px] flex-col px-5 pt-8 pb-8">{children}</div>
-  </div>
-);
+// Rendered straight into <body>, so an animated card around it can't trap it inside the page.
+const Sheet = ({ label, children }: { label: string; children: React.ReactNode }) => {
+  const sheet = (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-bg fade-in" role="dialog" aria-modal="true" aria-label={label}>
+      <div className="mx-auto flex min-h-full w-full max-w-[480px] flex-col px-5 pt-8 pb-8">{children}</div>
+    </div>
+  );
+  return typeof document === "undefined" ? sheet : createPortal(sheet, document.body);
+};
 
 const primary = "h-[56px] w-full shrink-0 rounded-full bg-correct text-[18px] font-semibold text-white active:scale-[0.98] transition disabled:opacity-50";
 const secondary = "h-[52px] w-full shrink-0 rounded-full border-2 border-line bg-card text-[17px] font-semibold text-ink active:scale-[0.98] transition";
+
+/** The gift's message, on a little taped note. */
+export function GiftNote({ fromName, message, weekNumber }: { fromName: string; message: string; weekNumber: number | null }) {
+  return (
+    <div className="relative mt-4 rounded-[18px] bg-[#fffaf0] px-4 pt-4 pb-3 text-left shadow-soft">
+      <span aria-hidden className="absolute left-1/2 -top-2 h-[18px] w-[70px] -translate-x-1/2 -rotate-2 rounded-[3px] bg-present/70" />
+      <p className="text-[12px] font-bold uppercase tracking-wider text-[var(--madhulika-ink)]">A note from {fromName}</p>
+      <p className="mt-1.5 text-[17px] leading-snug text-ink break-words whitespace-pre-line">{message}</p>
+      <p className="mt-1.5 text-right text-[14px] italic text-muted">
+        · {fromName}
+        {weekNumber ? `, Week ${weekNumber}` : ""}
+      </p>
+    </div>
+  );
+}
+
+/** "Save as picture": draws the gift and its note, then opens the phone's share sheet. */
+function SaveAsPicture({ artRef, input }: { artRef: React.RefObject<HTMLSpanElement | null>; input: Omit<KeepsakeInput, "art"> }) {
+  const [picture, setPicture] = useState<Blob | null>(null);
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  const { giftName, line, message, fromName, toName, weekNumber, openedAt } = input;
+
+  // Made as soon as the card opens: phones only allow sharing straight after a tap.
+  useEffect(() => {
+    let cancelled = false;
+    document.fonts.ready
+      .then(() => drawKeepsake({ giftName, line, message, fromName, toName, weekNumber, openedAt, art: artRef.current?.querySelector("svg") ?? null }))
+      .then((blob) => {
+        if (!cancelled) setPicture(blob);
+      })
+      .catch(() => {
+        if (!cancelled) setState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artRef, giftName, line, message, fromName, toName, weekNumber, openedAt]);
+
+  async function save() {
+    if (!picture) return;
+    try {
+      const result = await saveKeepsake(picture, `word-cup-${giftName.toLowerCase().replace(/[^a-z]+/g, "-")}.png`);
+      setState(result === "cancelled" ? "idle" : "done");
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <button type="button" onClick={save} disabled={!picture} className={primary}>
+      {state === "error" ? "Couldn't make the picture" : !picture ? "Getting your picture ready…" : state === "done" ? "Saved ✓" : "📷 Save as picture"}
+    </button>
+  );
+}
+
+/** Any opened gift, looked at again: the flower, who sent it, the note and the reply. */
+export function GiftCardSheet({ card, youId, onClose }: { card: GiftCardData; youId: string; onClose: () => void }) {
+  const def = GIFT_BY_CODE.get(card.code);
+  const artRef = useRef<HTMLSpanElement>(null);
+  const yours = card.toId === youId;
+  return (
+    <Sheet label={`${def?.name ?? "Gift"} from ${card.fromName}`}>
+      <div className="text-center">
+        <span className="rounded-full bg-accent-soft px-4 py-1.5 text-[14px] font-semibold text-ink">
+          From {card.fromName}
+          {card.weekNumber ? ` · Week ${card.weekNumber} cup` : ""}
+        </span>
+        <div className="mx-auto mt-4 flex h-[150px] w-[150px] items-center justify-center rounded-full bg-present tile-pop">
+          <span ref={artRef} className="flex h-[118px] w-[118px] items-center justify-center rounded-full bg-card text-correct">
+            <GiftArt icon={def?.icon ?? "gift"} size={76} />
+          </span>
+        </div>
+        <h1 className="mt-4 text-[29px] font-bold leading-[1.1] text-ink">{def?.name ?? "A gift"}</h1>
+        <p className="mt-0.5 text-[16px] text-muted">{def?.line}</p>
+        {!yours && <p className="mt-1 text-[14px] font-semibold text-ink">You sent this to {card.toName}</p>}
+      </div>
+      {card.message && <GiftNote fromName={card.fromName} message={card.message} weekNumber={card.weekNumber} />}
+      {card.thanks && (
+        <p className="mt-3 self-center rounded-full bg-[var(--madhulika-soft)] px-3 py-1.5 text-[14px] font-semibold text-[var(--madhulika-ink)]">
+          💬 {yours ? "You" : card.toName} replied: {card.thanks}
+        </p>
+      )}
+      <div className="mt-auto flex flex-col gap-2.5 pt-6">
+        {yours && (
+          <SaveAsPicture
+            artRef={artRef}
+            input={{
+              giftName: def?.name ?? "Gift",
+              line: def?.line ?? "",
+              message: card.message,
+              fromName: card.fromName,
+              toName: card.toName,
+              weekNumber: card.weekNumber,
+              openedAt: card.openedAt,
+            }}
+          />
+        )}
+        <button type="button" onClick={onClose} className={secondary}>
+          Close
+        </button>
+      </div>
+    </Sheet>
+  );
+}
 
 export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: () => void; onDone: () => void }) {
   const [tab, setTab] = useState<Tab>("flower");
   const [code, setCode] = useState("F1");
   const [step, setStep] = useState<"pick" | "speech" | "sent">("pick");
   const [speech, setSpeech] = useState("");
+  const [inPaper, setInPaper] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gift = GIFT_BY_CODE.get(code)!;
@@ -48,7 +158,7 @@ export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: 
   async function send() {
     setSending(true);
     setError(null);
-    const res = await postJson("/api/gifts/send", { giftCode: code, speech });
+    const res = await postJson("/api/gifts/send", { giftCode: code, speech, inPaper });
     setSending(false);
     if (res?.ok || res?.reason === "already_sent") {
       vibrate(40);
@@ -69,7 +179,11 @@ export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: 
           <p className="mt-1 text-[17px] text-muted">
             {gift.name} is on its way to {owed.toName}.
           </p>
-          {speech.trim() && <p className="mt-2 text-[15px] font-semibold text-ink">Your speech is in the Monday Newspaper.</p>}
+          {speech.trim() && (
+            <p className="mt-2 text-[15px] font-semibold text-ink">
+              {inPaper ? "Your message is in the Monday Newspaper." : `Your message is just for ${owed.toName}.`}
+            </p>
+          )}
         </div>
         <button type="button" onClick={onDone} className={primary}>
           Done
@@ -80,21 +194,22 @@ export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: 
 
   if (step === "speech") {
     return (
-      <Sheet label="Concession Speech">
+      <Sheet label="Your message">
         <div className="text-center">
           <span className="rounded-full bg-accent-soft px-4 py-1.5 text-[14px] font-semibold text-ink">Step 2 of 2</span>
-          <h1 className="mt-3 text-[30px] font-bold leading-tight text-ink">{owed.shared ? "A few words" : "Your Concession Speech"}</h1>
-          <p className="mt-1 text-[16px] text-muted">One line, printed in the Monday Newspaper. You can skip it.</p>
+          <h1 className="mt-3 text-[30px] font-bold leading-tight text-ink">Your message</h1>
+          <p className="mt-1 text-[16px] text-muted">Optional. {owed.toName} sees it when opening your gift.</p>
         </div>
         <label htmlFor="speech" className="mt-5 text-[14px] font-semibold text-ink">
-          What do you have to say?
+          Write something
         </label>
-        <input
+        <textarea
           id="speech"
           value={speech}
           onChange={(e) => setSpeech(e.target.value)}
           maxLength={SPEECH_MAX_CHARS * 2}
-          className="mt-1.5 h-[52px] w-full rounded-[16px] border-2 border-line bg-card px-4 text-[16px] text-ink outline-none focus:border-typed"
+          rows={4}
+          className="mt-1.5 w-full resize-none rounded-[16px] border-2 border-line bg-card px-4 py-3 text-[16px] leading-snug text-ink outline-none focus:border-typed"
         />
         <p className={`mt-1 text-right text-[13px] ${speechLength > SPEECH_MAX_CHARS ? "text-correct" : "text-muted"}`}>
           {speechLength}/{SPEECH_MAX_CHARS}
@@ -106,6 +221,23 @@ export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: 
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={inPaper}
+          onClick={() => setInPaper((v) => !v)}
+          className="mt-4 flex items-center gap-3 rounded-[18px] bg-card px-4 py-3 text-left shadow-soft"
+        >
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block text-[16px] font-semibold text-ink">Print in the Monday Newspaper</span>
+            <span className="block text-[13px] text-muted">
+              {inPaper ? "It'll appear as your Concession Speech." : `Only on ${owed.toName}'s gift card and keepsakes.`}
+            </span>
+          </span>
+          <span className={`relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors ${inPaper ? "bg-correct" : "bg-line"}`} aria-hidden>
+            <span className={`absolute top-[3px] h-6 w-6 rounded-full bg-white shadow transition-all ${inPaper ? "left-[23px]" : "left-[3px]"}`} />
+          </span>
+        </button>
         <div className="mt-4 flex items-center gap-3 rounded-[18px] bg-card px-4 py-3 text-correct shadow-soft">
           <GiftArt icon={gift.icon} size={30} />
           <p className="leading-tight text-ink">
@@ -193,7 +325,7 @@ export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: 
       </p>
       <div className="mt-auto flex flex-col gap-2.5 pt-4">
         <button type="button" onClick={() => setStep("speech")} className={primary}>
-          Next: Concession Speech
+          Next: Your message
         </button>
         <button type="button" onClick={onLater} className={secondary}>
           Maybe later
@@ -205,13 +337,17 @@ export function GiftSendSheet({ owed, onLater, onDone }: { owed: Owed; onLater: 
 
 export function GiftOpenSheet({
   gift,
+  youName,
   onLater,
   onDone,
 }: {
   gift: ExtrasResponse["gifts"]["toOpen"][number];
+  youName: string;
   onLater: () => void;
   onDone: () => void;
 }) {
+  const artRef = useRef<HTMLSpanElement>(null);
+  const [openedAt] = useState(() => new Date().toISOString());
   const [opened, setOpened] = useState<{ code: string; speech: string | null; completedVase: number | null } | null>(null);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -283,13 +419,13 @@ export function GiftOpenSheet({
       <div className="text-center">
         <span className="rounded-full bg-accent-soft px-4 py-1.5 text-[14px] font-semibold text-ink">From {gift.fromName}</span>
         <div className="mx-auto mt-4 flex h-[150px] w-[150px] items-center justify-center rounded-full bg-present tile-pop">
-          <span className="flex h-[118px] w-[118px] items-center justify-center rounded-full bg-card text-correct">
+          <span ref={artRef} className="flex h-[118px] w-[118px] items-center justify-center rounded-full bg-card text-correct">
             <GiftArt icon={def?.icon ?? "gift"} size={76} />
           </span>
         </div>
         <h1 className="mt-4 text-[29px] font-bold leading-[1.1] text-ink">{def?.name}</h1>
         <p className="mt-0.5 text-[16px] text-muted">{def?.line}</p>
-        {opened.speech && <p className="mt-2 text-[16px] italic text-ink break-words">“{opened.speech}”</p>}
+        {opened.speech && <GiftNote fromName={gift.fromName} message={opened.speech} weekNumber={gift.weekNumber} />}
         {opened.completedVase && (
           <p className="mt-3 rounded-[14px] bg-correct px-3 py-2 text-[15px] font-semibold text-white">
             Vase #{opened.completedVase} is complete! It&apos;s on your shelf.
@@ -316,9 +452,23 @@ export function GiftOpenSheet({
           ))}
         </div>
       </div>
-      <button type="button" onClick={onDone} className={`${primary} mt-auto`} style={{ marginTop: 16 }}>
-        Done
-      </button>
+      <div className="mt-auto flex flex-col gap-2.5 pt-4">
+        <SaveAsPicture
+          artRef={artRef}
+          input={{
+            giftName: def?.name ?? "Gift",
+            line: def?.line ?? "",
+            message: opened.speech,
+            fromName: gift.fromName,
+            toName: youName,
+            weekNumber: gift.weekNumber,
+            openedAt,
+          }}
+        />
+        <button type="button" onClick={onDone} className={secondary}>
+          Done
+        </button>
+      </div>
     </Sheet>
   );
 }

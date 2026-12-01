@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { BackHeader } from "@/components/BackHeader";
 import { BadgeShelf } from "@/components/BadgeShelf";
 import { markCabinetNewSeen } from "@/components/CabinetNewTag";
 import { VaseShelves } from "@/components/FlowerVase";
 import { GiftArt } from "@/components/GiftArt";
-import { GiftOpenSheet, GiftSendSheet } from "@/components/GiftBox";
+import { GiftCardSheet, GiftOpenSheet, GiftSendSheet } from "@/components/GiftBox";
 import { FlowerShower } from "@/components/GiftEffects";
 import { CupTimeline, MondayNewspaper } from "@/components/MondayNewspaper";
 import { TrophyIcon } from "@/components/TrophyIcon";
@@ -22,6 +23,7 @@ export default function CabinetPage() {
   // Only ever loads for a logged-in player; logged-out visitors see just the cups.
   const { extras, refresh } = useExtras();
   const [tab, setTab] = useState<"cups" | "badges" | "gifts">("cups");
+  const [hint, setHint] = useState<string | null>(null);
   const [readingPaper, setReadingPaper] = useState(false);
 
   useEffect(() => {
@@ -29,6 +31,13 @@ export default function CabinetPage() {
       .then((r) => r.json())
       .then(setCabinet);
     markCabinetNewSeen();
+    // "Show me" from the What's new screen links here with ?tab=gifts&hint=vase.
+    const params = new URLSearchParams(window.location.search);
+    const wanted = params.get("tab");
+    /* eslint-disable react-hooks/set-state-in-effect -- read once from the address on arrival */
+    if (wanted === "gifts" || wanted === "badges" || wanted === "cups") setTab(wanted);
+    setHint(params.get("hint"));
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
   if (!cabinet) {
@@ -62,13 +71,18 @@ export default function CabinetPage() {
           ))}
         </div>
       )}
+      {extras && (
+        <Link href="/whats-new" className="mt-2 self-end rounded-full px-2 py-1 text-[14px] font-semibold text-correct">
+          ✨ What&apos;s new
+        </Link>
+      )}
 
       {extras && tab === "badges" && (
         <div className="mt-4">
           <BadgeShelf extras={extras} />
         </div>
       )}
-      {extras && tab === "gifts" && <GiftsTab extras={extras} refresh={refresh} />}
+      {extras && tab === "gifts" && <GiftsTab extras={extras} refresh={refresh} hint={hint} />}
 
       {tab === "cups" && (
       <>
@@ -158,10 +172,15 @@ export default function CabinetPage() {
   );
 }
 
-function GiftsTab({ extras, refresh }: { extras: ExtrasResponse; refresh: () => void }) {
+function GiftsTab({ extras, refresh, hint }: { extras: ExtrasResponse; refresh: () => void; hint: string | null }) {
   const [sheet, setSheet] = useState<"send" | "open" | null>(null);
+  const [cardId, setCardId] = useState<string | null>(null);
+  const [listHintDone, setListHintDone] = useState(false);
   const owed = extras.gifts.owed;
   const toOpen = extras.gifts.toOpen[0];
+  const you = extras.players.find((p) => p.id === extras.youId);
+  const received = extras.gifts.cards.filter((c) => c.toId === extras.youId);
+  const card = cardId ? extras.gifts.cards.find((c) => c.id === cardId) : undefined;
   const done = () => {
     setSheet(null);
     refresh();
@@ -170,7 +189,8 @@ function GiftsTab({ extras, refresh }: { extras: ExtrasResponse; refresh: () => 
   return (
     <div className="mt-4 flex flex-col gap-4">
       {sheet === "send" && owed && <GiftSendSheet owed={owed} onLater={() => setSheet(null)} onDone={done} />}
-      {sheet === "open" && toOpen && <GiftOpenSheet gift={toOpen} onLater={() => setSheet(null)} onDone={done} />}
+      {sheet === "open" && toOpen && <GiftOpenSheet gift={toOpen} youName={you?.name ?? ""} onLater={() => setSheet(null)} onDone={done} />}
+      {card && <GiftCardSheet card={card} youId={extras.youId} onClose={() => setCardId(null)} />}
       {toOpen && (
         <button type="button" onClick={() => setSheet("open")} className="h-[54px] rounded-full bg-correct text-[17px] font-semibold text-white">
           Open your gift from {toOpen.fromName}
@@ -181,26 +201,43 @@ function GiftsTab({ extras, refresh }: { extras: ExtrasResponse; refresh: () => 
           Send {owed.toName} a gift
         </button>
       )}
-      <VaseShelves extras={extras} />
+      <VaseShelves extras={extras} hint={hint === "vase"} />
       <section>
-        <h2 className="mb-2 text-[16px] font-bold text-ink">Your other gifts</h2>
-        {extras.gifts.received.length === 0 ? (
+        <h2 className="mb-2 text-[16px] font-bold text-ink">Everything you&apos;ve received</h2>
+        {hint === "received" && !listHintDone && received.length > 0 && (
+          <p className="mb-2 rounded-[12px] bg-ink px-3 py-2 text-center text-[13px] font-semibold text-white">
+            Open a gift, then tap Save as picture 📷
+          </p>
+        )}
+        {received.length === 0 ? (
           <p className="rounded-[18px] bg-card px-4 py-3 text-[15px] text-muted shadow-soft">Nothing here yet.</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {extras.gifts.received.map((g) => {
+            {received.map((g, i) => {
               const gift = GIFT_BY_CODE.get(g.code);
               return (
-                <li key={g.id} className="flex items-center gap-3 rounded-[18px] bg-card px-3 py-2.5 text-correct shadow-soft">
-                  <GiftArt icon={gift?.icon ?? "gift"} size={28} />
-                  <span className="min-w-0 leading-tight text-ink">
-                    <span className="block font-semibold">{gift?.name}</span>
-                    <span className="block text-[13px] text-muted">
-                      From {g.fromName}
-                      {g.weekNumber ? ` · Week ${g.weekNumber}` : ""}
+                <li key={g.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListHintDone(true);
+                      setCardId(g.id);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-[18px] bg-card px-3 py-2.5 text-left text-correct shadow-soft ${
+                      hint === "received" && !listHintDone && i === 0 ? "hint-ring-static" : ""
+                    }`}
+                  >
+                    <GiftArt icon={gift?.icon ?? "gift"} size={28} />
+                    <span className="min-w-0 flex-1 leading-tight text-ink">
+                      <span className="block font-semibold">
+                        {gift?.name}
+                        {g.weekNumber ? ` · Week ${g.weekNumber}` : ""}
+                      </span>
+                      <span className="block text-[13px] text-muted">From {g.fromName}</span>
+                      {g.message && <span className="block truncate text-[13px] italic">“{g.message}”</span>}
                     </span>
-                    {g.speech && <span className="block text-[13px] italic break-words">“{g.speech}”</span>}
-                  </span>
+                    <span className="shrink-0 text-[13px] font-bold text-correct">Open ›</span>
+                  </button>
                 </li>
               );
             })}

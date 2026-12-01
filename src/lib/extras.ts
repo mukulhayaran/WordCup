@@ -17,14 +17,14 @@ import { previousDate, weekdayName } from "./calendar";
 import type { SiteCup } from "./cups";
 import { getCupsOverview } from "./cupsData";
 import { todayGameDate, weekRangeForGameDate } from "./gameDate";
-import { GIFT_BY_CODE } from "./giftCatalog";
 import { activeEffects, activeShowerId, buildVases, owesGift, type GiftRow, type Vase } from "./giftRules";
 import { buildEdition, weeklyLine } from "./newspaper";
+import { LATEST_UPDATE } from "./whatsNew";
 import { supabaseAdmin } from "./supabaseAdmin";
 
 const UNIQUE_VIOLATION = "23505";
 const PAGE_SIZE = 1000;
-const GIFT_COLUMNS = "id, from_player_id, to_player_id, week_start, gift_code, speech, sent_at, opened_at, thanks";
+const GIFT_COLUMNS = "id, from_player_id, to_player_id, week_start, gift_code, speech, in_paper, sent_at, opened_at, thanks";
 
 type SavedGame = {
   player_id: string;
@@ -153,6 +153,19 @@ export async function markCabinetNewSeen(playerId: string): Promise<void> {
   if (error) throw error;
 }
 
+const whatsNewKey = (id: string) => `whatsnew:${id}`;
+
+/** Seeing "What's new" also clears the older NEW tag on the Trophy Cabinet. */
+export async function markWhatsNewSeen(playerId: string, updateId: string): Promise<void> {
+  const { error } = await supabaseAdmin()
+    .from("badge_popups_seen")
+    .upsert(
+      [whatsNewKey(updateId), CABINET_NEW_KEY].map((award_key) => ({ player_id: playerId, award_key })),
+      { onConflict: "player_id,award_key", ignoreDuplicates: true }
+    );
+  if (error) throw error;
+}
+
 /** "duplicate" if this player already sent a gift for this cup. */
 export async function createGift(input: {
   fromId: string;
@@ -160,6 +173,7 @@ export async function createGift(input: {
   weekStart: string;
   giftCode: string;
   speech: string | null;
+  inPaper: boolean;
 }): Promise<"ok" | "duplicate"> {
   const { error } = await supabaseAdmin().from("gifts").insert({
     from_player_id: input.fromId,
@@ -167,6 +181,7 @@ export async function createGift(input: {
     week_start: input.weekStart,
     gift_code: input.giftCode,
     speech: input.speech,
+    in_paper: input.inPaper,
   });
   if (error?.code === UNIQUE_VIOLATION) return "duplicate";
   if (error) throw error;
@@ -262,7 +277,7 @@ export async function getExtras(playerId: string, now: Date = new Date()): Promi
   const edition = lastCup ? buildEdition(siteCups, siteCups.indexOf(lastCup), names) : null;
   const speeches = lastCup
     ? gifts
-        .filter((g) => g.week_start === lastCup.weekStart && g.speech)
+        .filter((g) => g.week_start === lastCup.weekStart && g.speech && g.in_paper)
         .map((g) => ({ name: nameOf(g.from_player_id), speech: g.speech as string }))
     : [];
   const unseen = lastCup ? !(await hasSeenNewspaper(playerId, lastCup.weekStart)) : false;
@@ -275,6 +290,7 @@ export async function getExtras(playerId: string, now: Date = new Date()): Promi
     const view = (v: Vase) => ({
       garlands: v.garlands,
       flowers: v.flowers.map((f) => ({
+        giftId: f.giftId,
         code: f.code,
         fromName: nameOf(f.fromId),
         weekNumber: weekNumberOf.get(f.weekStart) ?? null,
@@ -309,18 +325,23 @@ export async function getExtras(playerId: string, now: Date = new Date()): Promi
       toOpen: yours
         .filter((g) => !g.opened_at)
         .map((g) => ({ id: g.id, fromName: nameOf(g.from_player_id), weekNumber: weekNumberOf.get(g.week_start) ?? null })),
-      received: yours
-        .filter((g) => g.opened_at && GIFT_BY_CODE.get(g.gift_code)?.category !== "flower")
+      cards: gifts
+        .filter((g) => g.opened_at)
+        .sort((x, y) => (y.opened_at as string).localeCompare(x.opened_at as string))
         .map((g) => ({
           id: g.id,
           code: g.gift_code,
+          fromId: g.from_player_id,
           fromName: nameOf(g.from_player_id),
+          toId: g.to_player_id,
+          toName: nameOf(g.to_player_id),
           weekNumber: weekNumberOf.get(g.week_start) ?? null,
-          speech: g.speech,
+          message: g.speech,
           thanks: g.thanks,
-        }))
-        .reverse(),
+          openedAt: g.opened_at as string,
+        })),
     },
+    whatsNew: seen.has(whatsNewKey(LATEST_UPDATE.id)) ? null : LATEST_UPDATE.id,
     vases: { [a.id]: vaseFor(a.id), [b.id]: vaseFor(b.id) },
     effects: activeEffects(gifts, [a.id, b.id], now),
     showerId: activeShowerId(gifts, playerId, now),
